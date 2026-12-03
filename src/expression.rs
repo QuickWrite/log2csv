@@ -232,7 +232,7 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::Equals,
                         self.cursor - 1,
                         self.cursor,
-                        self.filepos + self.cursor - 1,
+                        pos,
                     ))
                 } else {
                     Err(ProgramError {
@@ -318,7 +318,7 @@ impl<'a> Iterator for Lexer<'a> {
                     TokenType::Number,
                     start + 1,
                     self.cursor,
-                    self.filepos + self.cursor - 1,
+                    pos,
                 ))
             }
 
