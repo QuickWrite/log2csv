@@ -219,7 +219,7 @@ fn log_execute<R: BufRead, W: Write>(input: R, writer: &mut W, l2c: &L2C, sep: S
 
             let capture = captures.name(&element).unwrap().as_str();
 
-            if !capture.contains(&sep) {
+            if !capture.contains(&sep) && !capture.contains('"') {
                 writer.write(capture.as_bytes()).unwrap();
             } else {
                 write_string(writer, capture);
