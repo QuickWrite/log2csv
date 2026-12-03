@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
@@ -229,7 +230,7 @@ fn log_execute<R: BufRead, W: Write>(input: R, writer: &mut W, l2c: &L2C, sep: S
     }
 }
 
-pub fn main() {
+pub fn main() -> Result<(), Box<dyn Error>> {
     let flags = xflags::parse_or_exit! {
         /// The path of the l2c file
         required l2c_path: PathBuf
@@ -246,21 +247,19 @@ pub fn main() {
     };
 
     let l2c_path = flags.l2c_path.as_path();
-    let l2c_file = match fs::read_to_string(l2c_path) {
-        Ok(file) => file,
-        Err(err) => panic!("Could not open file: {}", err),
-    };
+    let l2c_file = fs::read_to_string(l2c_path)
+        .map_err(|_| format!("Could not open file {}", l2c_path.display()))?;
 
     let mut files = SimpleFiles::new();
     let file_id = files.add(l2c_path.file_name().unwrap().to_str().unwrap(), &l2c_file);
 
     let l2c = l2c_parse(&l2c_file, file_id);
     if l2c.is_none() {
-        println!(
+        return Err(format!(
             "{} has to contain at least an entry for regex and order.",
             l2c_path.file_name().unwrap().to_str().unwrap()
-        );
-        process::exit(1);
+        )
+        .into());
     }
 
     let l2c = match l2c.unwrap() {
@@ -280,22 +279,20 @@ pub fn main() {
     let reader: Box<dyn BufRead> = if flags.input.is_none() {
         Box::new(BufReader::new(io::stdin()))
     } else {
-        Box::new(BufReader::new(match File::open(flags.input.unwrap()) {
-            Ok(file) => file,
-            Err(err) => panic!("Could not open file: {}", err),
-        }))
+        let input = flags.input.unwrap();
+        Box::new(BufReader::new(File::open(&input).map_err(|_| {
+            format!("Could not read file {}", input.display())
+        })?))
     };
 
     let writer: Box<dyn Write> = if flags.output.is_none() {
         Box::new(io::stdout())
     } else {
-        Box::new(match File::create(&flags.output.unwrap()) {
-            Ok(file) => file,
-            Err(err) => panic!(
-                "The output file could not be created: {}",
-                err
-            )
-        })
+        let output = flags.output.unwrap();
+        Box::new(
+            File::create(&output)
+                .map_err(|_| format!("Could not create file {}", output.display()))?,
+        )
     };
 
     let mut writer = BufWriter::new(writer);
@@ -306,4 +303,6 @@ pub fn main() {
         &l2c,
         flags.separator.unwrap_or(",".to_string()),
     );
+
+    Ok(())
 }
