@@ -1,6 +1,6 @@
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::path::PathBuf;
 use std::process;
 
 use codespan_reporting::diagnostic::Diagnostic;
@@ -231,24 +231,18 @@ fn log_execute<R: BufRead, W: Write>(input: R, writer: &mut W, l2c: &L2C, sep: S
 
 pub fn main() {
     let flags = xflags::parse_or_exit! {
-        /// The path of the log file
-        required log_path: PathBuf
-
         /// The path of the l2c file
         required l2c_path: PathBuf
 
         // - Flags -
+        /// The path of the log file
+        optional -i, --input input_path: PathBuf
 
         /// The output file path (defaults to 'output.csv')
         optional -o, --output output_path: PathBuf
 
         /// The separator sequence (defaults to ',')
         optional --separator separator: String
-    };
-
-    let log_file = match File::open(flags.log_path) {
-        Ok(file) => file,
-        Err(err) => panic!("Could not open file: {}", err),
     };
 
     let l2c_path = flags.l2c_path.as_path();
@@ -283,23 +277,33 @@ pub fn main() {
         }
     };
 
-    let output_path = flags
-        .output
-        .unwrap_or(Path::new("output.csv").to_path_buf());
-    let output = File::create(&output_path);
-    if output.is_err() {
-        panic!(
-            "The output file could not be created: {}",
-            output.unwrap_err()
-        );
-    }
+    let reader: Box<dyn BufRead> = if flags.input.is_none() {
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        Box::new(BufReader::new(match File::open(flags.input.unwrap()) {
+            Ok(file) => file,
+            Err(err) => panic!("Could not open file: {}", err),
+        }))
+    };
 
-    let mut file_writer = BufWriter::new(output.unwrap());
+    let writer: Box<dyn Write> = if flags.output.is_none() {
+        Box::new(io::stdout())
+    } else {
+        Box::new(match File::create(&flags.output.unwrap()) {
+            Ok(file) => file,
+            Err(err) => panic!(
+                "The output file could not be created: {}",
+                err
+            )
+        })
+    };
+
+    let mut writer = BufWriter::new(writer);
+
     log_execute(
-        BufReader::new(log_file),
-        &mut file_writer,
+        reader,
+        &mut writer,
         &l2c,
         flags.separator.unwrap_or(",".to_string()),
     );
-    println!("Wrote output to {}.", output_path.as_path().display());
 }
