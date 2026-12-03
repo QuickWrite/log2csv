@@ -9,7 +9,7 @@ use codespan_reporting::term;
 use codespan_reporting::term::termcolor::{ColorChoice, StandardStream};
 use regex::Regex;
 
-use crate::error::{ErrorType, ParseError};
+use crate::error::{ErrorType, ProgramError};
 use crate::expression::{ConstraintExpression, check_constraint, parse_expression};
 
 mod error;
@@ -26,7 +26,7 @@ fn get_kv_pair(base: &str) -> Option<(&str, &str)> {
     if let Some(mid) = base.find(':') {
         let (left, right) = base.split_at(mid);
 
-        return Some((left.trim_end(), right.trim_start_matches(':').trim()));
+        return Some((left.trim_end(), right.trim_start_matches(':')));
     }
 
     None
@@ -76,7 +76,7 @@ where
     }
 }
 
-fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>> {
+fn l2c_parse(source: &str, file_id: usize) -> Option<Result<L2C, Vec<Diagnostic<usize>>>> {
     let mut regex: Option<Regex> = None;
     let mut order: Option<Vec<String>> = None;
     let mut constraints = Vec::new();
@@ -95,14 +95,14 @@ fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>
         if let Some((key, value)) = get_kv_pair(trimmed_line) {
             match key.to_lowercase().as_str() {
                 "regex" => {
-                    if let Ok(r) = Regex::new(value) {
+                    if let Ok(r) = Regex::new(value.trim()) {
                         regex = Some(r);
                     } else {
                         let start = line_start + trim_offset;
                         let end = start + key.len();
 
                         diagnostics.push(
-                            ParseError {
+                            ProgramError {
                                 file: file_id,
                                 span: start..end,
                                 error_type: ErrorType::InvalidSyntax,
@@ -113,25 +113,18 @@ fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>
                 }
 
                 "order" => {
-                    order = Some(get_list(value));
+                    order = Some(get_list(value.trim()));
                 }
 
-                "constraint" => match parse_expression(value) {
-                    Ok(expr) => constraints.push(expr),
-                    Err(_) => {
-                        let start = line_start + trim_offset;
-                        let end = start + key.len();
-
-                        diagnostics.push(
-                            ParseError {
-                                file: file_id,
-                                span: start..end,
-                                error_type: ErrorType::InvalidSyntax,
-                            }
-                            .to_diagnostic(),
-                        );
+                "constraint" => {
+                    match parse_expression(file_id, line_start + trim_offset + key.len() + 1, value)
+                    {
+                        Ok(expr) => constraints.push(expr),
+                        Err(x) => {
+                            diagnostics.push(x.to_diagnostic());
+                        }
                     }
-                },
+                }
 
                 _ => {
                     let key_start_in_trimmed = trimmed_line.find(key).unwrap_or(0);
@@ -139,7 +132,7 @@ fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>
                     let end = start + key.len();
 
                     diagnostics.push(
-                        ParseError {
+                        ProgramError {
                             file: file_id,
                             span: start..end,
                             error_type: ErrorType::UnknownKey,
@@ -150,7 +143,7 @@ fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>
             }
         } else {
             diagnostics.push(
-                ParseError {
+                ProgramError {
                     file: file_id,
                     span: line_start..(line_start + original_line.len()),
                     error_type: ErrorType::InvalidSyntax,
@@ -161,14 +154,18 @@ fn l2c_parse(source: &str, file_id: usize) -> Result<L2C, Vec<Diagnostic<usize>>
     });
 
     if !diagnostics.is_empty() {
-        return Err(diagnostics);
+        return Some(Err(diagnostics));
     }
 
-    Ok(L2C {
+    if regex.is_none() || order.is_none() {
+        return None;
+    }
+
+    Some(Ok(L2C {
         regex: regex.unwrap(),
         order: order.unwrap_or_default(),
         constraints,
-    })
+    }))
 }
 
 fn write_string<W: Write>(writer: &mut W, capture: &str) {
@@ -263,7 +260,16 @@ pub fn main() {
     let mut files = SimpleFiles::new();
     let file_id = files.add(l2c_path.file_name().unwrap().to_str().unwrap(), &l2c_file);
 
-    let l2c = match l2c_parse(&l2c_file, file_id) {
+    let l2c = l2c_parse(&l2c_file, file_id);
+    if l2c.is_none() {
+        println!(
+            "{} has to contain at least an entry for regex and order.",
+            l2c_path.file_name().unwrap().to_str().unwrap()
+        );
+        process::exit(1);
+    }
+
+    let l2c = match l2c.unwrap() {
         Ok(l2c) => l2c,
         Err(diagnostics) => {
             let writer = StandardStream::stderr(ColorChoice::Always);

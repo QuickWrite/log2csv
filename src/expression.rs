@@ -3,6 +3,8 @@ use std::str::Chars;
 
 use regex::Captures;
 
+use crate::error::{ErrorType, LexerError, ParserError, ProgramError};
+
 #[derive(Debug, PartialEq, Eq)]
 enum TokenType {
     Equals,
@@ -31,16 +33,16 @@ struct Token<'a> {
 }
 
 impl<'a> Token<'a> {
-    fn from(lexer: &Lexer<'a>, ttype: TokenType, from: usize, to: usize) -> Token<'a> {
+    fn from(lexer: &Lexer<'a>, ttype: TokenType, from: usize, to: usize, pos: usize) -> Token<'a> {
         Token {
             ttype,
             sequence: &lexer.expression[(from - 1)..to],
-            pos: from - 1,
+            pos,
         }
     }
 
-    fn from_char(lexer: &Lexer<'a>, ttype: TokenType, pos: usize) -> Token<'a> {
-        Token::from(lexer, ttype, pos, pos)
+    fn from_char(lexer: &Lexer<'a>, ttype: TokenType, charpos: usize, pos: usize) -> Token<'a> {
+        Token::from(lexer, ttype, charpos, charpos, pos)
     }
 
     fn as_str(&self) -> String {
@@ -72,29 +74,28 @@ impl<'a> Token<'a> {
             _ => self.sequence.to_string(),
         }
     }
-}
 
-#[derive(Debug, PartialEq, Eq)]
-enum LexError {
-    UnterminatedString { pos: usize },
-    UnexpectedChar { pos: usize, ch: char },
-    InvalidAnd,
-    InvalidOr,
-    InvalidEquals,
+    fn as_span(&self) -> std::ops::Range<usize> {
+        self.pos..(self.pos + self.sequence.len())
+    }
 }
 
 struct Lexer<'a> {
+    file: usize,
     expression: &'a str,
     chars: Peekable<Chars<'a>>,
     cursor: usize,
+    filepos: usize,
 }
 
 impl Lexer<'_> {
-    fn new(input: &str) -> Lexer<'_> {
+    fn new(file: usize, filepos: usize, input: &str) -> Lexer<'_> {
         Lexer {
+            file,
             expression: input,
             chars: input.chars().peekable(),
             cursor: 0,
+            filepos,
         }
     }
 
@@ -122,7 +123,7 @@ impl Lexer<'_> {
 }
 
 impl<'a> Iterator for Lexer<'a> {
-    type Item = Result<Token<'a>, LexError>;
+    type Item = Result<Token<'a>, ProgramError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.skip_whitespace(); // Ignore Whitespace
@@ -132,8 +133,10 @@ impl<'a> Iterator for Lexer<'a> {
             return None;
         }
 
+        let pos = self.filepos + self.cursor - 1;
+
         // Helper that creates a token from the current cursor position.
-        let make_char = |lexer, tt| Token::from_char(lexer, tt, lexer.cursor);
+        let make_char = |lexer, tt| Token::from_char(lexer, tt, lexer.cursor, pos);
 
         let token = match first {
             '(' => Ok(make_char(self, TokenType::OpenParen)),
@@ -149,6 +152,7 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::LessThanEquals,
                         self.cursor - 1,
                         self.cursor,
+                        pos,
                     ))
                 } else {
                     Ok(make_char(self, TokenType::LessThan))
@@ -163,6 +167,7 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::GreaterThanEquals,
                         self.cursor - 1,
                         self.cursor,
+                        pos,
                     ))
                 } else {
                     Ok(make_char(self, TokenType::GreaterThan))
@@ -177,6 +182,7 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::NotEquals,
                         self.cursor - 1,
                         self.cursor,
+                        pos,
                     ))
                 } else {
                     Ok(make_char(self, TokenType::Bang))
@@ -190,9 +196,14 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::And,
                         self.cursor - 1,
                         self.cursor,
+                        pos,
                     ))
                 } else {
-                    Err(LexError::InvalidAnd)
+                    Err(ProgramError {
+                        file: self.file,
+                        span: self.cursor..self.cursor,
+                        error_type: ErrorType::Lexer(LexerError::InvalidAnd),
+                    })
                 }
             }
 
@@ -203,9 +214,14 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::Or,
                         self.cursor - 1,
                         self.cursor,
+                        pos,
                     ))
                 } else {
-                    Err(LexError::InvalidOr)
+                    Err(ProgramError {
+                        file: self.file,
+                        span: self.cursor..self.cursor,
+                        error_type: ErrorType::Lexer(LexerError::InvalidOr),
+                    })
                 }
             }
 
@@ -216,9 +232,14 @@ impl<'a> Iterator for Lexer<'a> {
                         TokenType::Equals,
                         self.cursor - 1,
                         self.cursor,
+                        self.filepos + self.cursor - 1,
                     ))
                 } else {
-                    Err(LexError::InvalidEquals)
+                    Err(ProgramError {
+                        file: self.file,
+                        span: self.cursor..self.cursor,
+                        error_type: ErrorType::Lexer(LexerError::InvalidEquals),
+                    })
                 }
             }
 
@@ -235,13 +256,23 @@ impl<'a> Iterator for Lexer<'a> {
                             break;
                         }
                         '\0' => {
-                            return Some(Err(LexError::UnterminatedString { pos: start - 1 }));
+                            return Some(Err(ProgramError {
+                                file: self.file,
+                                span: start..self.cursor,
+                                error_type: ErrorType::Lexer(LexerError::UnterminatedString),
+                            }));
                         }
                         _ => {}
                     }
                 }
 
-                Ok(Token::from(self, TokenType::String, start, self.cursor))
+                Ok(Token::from(
+                    self,
+                    TokenType::String,
+                    start,
+                    self.cursor,
+                    pos,
+                ))
             }
 
             c if c.is_ascii_alphabetic() || c == '_' => {
@@ -259,6 +290,7 @@ impl<'a> Iterator for Lexer<'a> {
                     TokenType::Identifier,
                     start + 1,
                     self.cursor,
+                    pos,
                 ))
             }
 
@@ -281,29 +313,28 @@ impl<'a> Iterator for Lexer<'a> {
                     self.next_char();
                 }
 
-                Ok(Token::from(self, TokenType::Number, start + 1, self.cursor))
+                Ok(Token::from(
+                    self,
+                    TokenType::Number,
+                    start + 1,
+                    self.cursor,
+                    self.filepos + self.cursor - 1,
+                ))
             }
 
             // -----------------------------------------------------------------
             // Anything else is an error (including stray characters that are not
             // whitespace – they have already been filtered out above).
             // -----------------------------------------------------------------
-            other => Err(LexError::UnexpectedChar {
-                pos: self.cursor - 1,
-                ch: other,
+            other => Err(ProgramError {
+                file: self.file,
+                span: self.cursor..self.cursor,
+                error_type: ErrorType::Lexer(LexerError::UnexpectedChar { ch: other }),
             }),
         };
 
         Some(token)
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum ParseError {
-    UnexpectedEof,
-    UnexpectedToken { pos: usize, token: String },
-    MismatchedParen { pos: usize },
-    InvalidNumber { pos: usize, text: String },
 }
 
 #[derive(Debug, PartialEq)]
@@ -374,40 +405,44 @@ fn precedence(tt: &TokenType) -> Option<u8> {
     }
 }
 
-pub fn parse_expression(input: &str) -> Result<ConstraintExpression, ParseError> {
-    let mut lexer = Lexer::new(input).peekable();
-    let expr = parse_expr(&mut lexer, 0)?;
+pub fn parse_expression(
+    file: usize,
+    filepos: usize,
+    input: &str,
+) -> Result<ConstraintExpression, ProgramError> {
+    let mut lexer = Lexer::new(file, filepos, input).peekable();
+    let expr = parse_expr(file, &mut lexer, 0)?;
     // Ensure we consumed the whole input (except trailing whitespace)
     match lexer.peek() {
-        Some(Ok(tok)) if tok.ttype == TokenType::CloseParen => {
-            Err(ParseError::MismatchedParen { pos: tok.pos })
-        }
-        Some(Ok(tok)) => Err(ParseError::UnexpectedToken {
-            pos: tok.pos,
-            token: tok.sequence.to_string(),
+        Some(Ok(tok)) if tok.ttype == TokenType::CloseParen => Err(ProgramError {
+            file,
+            span: tok.as_span(),
+            error_type: ErrorType::Parser(ParserError::MismatchedParen),
         }),
-        Some(Err(_)) => Err(ParseError::UnexpectedToken {
-            pos: 0,
-            token: "lexical error".into(),
+        Some(Ok(tok)) => Err(ProgramError {
+            file,
+            span: tok.as_span(),
+            error_type: ErrorType::Parser(ParserError::UnexpectedToken {
+                token: tok.sequence.to_string(),
+            }),
         }),
+        Some(Err(x)) => Err(x.clone()),
         None => Ok(expr),
     }
 }
 
 fn parse_expr<'a>(
+    file: usize,
     lexer: &mut Peekable<Lexer<'a>>,
     min_prec: u8,
-) -> Result<ConstraintExpression, ParseError> {
-    let mut left = parse_primary(lexer)?;
+) -> Result<ConstraintExpression, ProgramError> {
+    let mut left = parse_primary(file, lexer)?;
 
     loop {
         let op_tok = match lexer.peek() {
             Some(Ok(tok)) => tok,
-            Some(Err(_)) => {
-                return Err(ParseError::UnexpectedToken {
-                    pos: lexer.last().unwrap().unwrap().pos,
-                    token: "lexical error".into(),
-                });
+            Some(Err(x)) => {
+                return Err(x.clone());
             }
             None => break, // EOF
         };
@@ -423,7 +458,7 @@ fn parse_expr<'a>(
 
         let op = lexer.next().unwrap().unwrap();
 
-        let right = parse_expr(lexer, op_prec + 1)?;
+        let right = parse_expr(file, lexer, op_prec + 1)?;
 
         left = ConstraintExpression::Operator(Box::new(match op.ttype {
             TokenType::Equals => ConstraintOperator::Equals {
@@ -472,16 +507,18 @@ fn parse_expr<'a>(
 }
 
 /// Parse a primary expression: literals, identifiers, or a parenthesised sub‑expr.
-fn parse_primary<'a>(lexer: &mut Peekable<Lexer<'a>>) -> Result<ConstraintExpression, ParseError> {
-    let token_res = lexer
-        .next()
-        .ok_or(ParseError::UnexpectedEof)?
-        .map_err(|_| ParseError::UnexpectedToken {
-            pos: 0,
-            token: "lexical error".into(),
-        })?;
+fn parse_primary<'a>(
+    file: usize,
+    lexer: &mut Peekable<Lexer<'a>>,
+) -> Result<ConstraintExpression, ProgramError> {
+    let token_res = lexer.next().ok_or(ProgramError {
+        file,
+        // TODO: Do not use usize::Max
+        span: usize::MAX..usize::MAX,
+        error_type: ErrorType::Parser(ParserError::UnexpectedEof),
+    })??;
 
-    match token_res.ttype {
+    match &token_res.ttype {
         TokenType::Number => {
             // Try integer first, then float.
             if token_res.sequence.contains('.') {
@@ -489,52 +526,68 @@ fn parse_primary<'a>(lexer: &mut Peekable<Lexer<'a>>) -> Result<ConstraintExpres
                     .sequence
                     .parse::<f64>()
                     .map(ConstraintExpression::FloatLiteral)
-                    .map_err(|_| ParseError::InvalidNumber {
-                        pos: token_res.pos,
-                        text: token_res.sequence.to_string(),
+                    .map_err(|_| ProgramError {
+                        file,
+                        span: token_res.as_span(),
+                        error_type: ErrorType::Parser(ParserError::InvalidNumber {
+                            text: token_res.sequence.to_string(),
+                        }),
                     })
             } else {
                 token_res
                     .sequence
                     .parse::<i64>()
                     .map(ConstraintExpression::IntegerLiteral)
-                    .map_err(|_| ParseError::InvalidNumber {
-                        pos: token_res.pos,
-                        text: token_res.sequence.to_string(),
+                    .map_err(|_| ProgramError {
+                        file,
+                        span: token_res.as_span(),
+                        error_type: ErrorType::Parser(ParserError::InvalidNumber {
+                            text: token_res.sequence.to_string(),
+                        }),
                     })
             }
         }
 
         TokenType::String => Ok(ConstraintExpression::StringLiteral(token_res.as_str())),
 
-        TokenType::Identifier => parse_identifier_chain(lexer, token_res),
+        TokenType::Identifier => parse_identifier_chain(file, lexer, token_res),
 
         TokenType::OpenParen => {
-            let expr = parse_expr(lexer, 0)?;
+            let expr = parse_expr(file, lexer, 0)?;
 
             // Matching ")"
             match lexer.next() {
                 Some(Ok(tok)) if tok.ttype == TokenType::CloseParen => Ok(expr),
-                Some(Ok(tok)) => Err(ParseError::MismatchedParen { pos: tok.pos }),
-                Some(Err(_)) => Err(ParseError::UnexpectedToken {
-                    pos: token_res.pos,
-                    token: "lexical error".into(),
+                Some(Ok(tok)) => Err(ProgramError {
+                    file,
+                    span: tok.as_span(),
+                    error_type: ErrorType::Parser(ParserError::MismatchedParen),
                 }),
-                None => Err(ParseError::UnexpectedEof),
+                Some(Err(x)) => Err(x),
+                None => Err(ProgramError {
+                    file,
+                    // TODO: Do not use usize::Max
+                    span: usize::MAX..usize::MAX,
+                    error_type: ErrorType::Parser(ParserError::UnexpectedEof),
+                }),
             }
         }
 
-        other => Err(ParseError::UnexpectedToken {
-            pos: token_res.pos,
-            token: format!("{:?}", other),
+        other => Err(ProgramError {
+            file,
+            span: token_res.as_span(),
+            error_type: ErrorType::Parser(ParserError::UnexpectedToken {
+                token: format!("{:?}", other),
+            }),
         }),
     }
 }
 
 fn parse_identifier_chain<'a>(
+    file: usize,
     lexer: &mut Peekable<Lexer<'a>>,
     first: Token<'a>,
-) -> Result<ConstraintExpression, ParseError> {
+) -> Result<ConstraintExpression, ProgramError> {
     let mut expr = ConstraintExpression::Variable(first.sequence.to_string());
 
     loop {
@@ -542,18 +595,20 @@ fn parse_identifier_chain<'a>(
             Some(Ok(tok)) if tok.ttype == TokenType::Dot => {
                 lexer.next();
 
-                let next_tok = lexer
-                    .next()
-                    .ok_or(ParseError::UnexpectedEof)?
-                    .map_err(|_| ParseError::UnexpectedToken {
-                        pos: 0,
-                        token: "lexical error".into(),
-                    })?;
+                let next_tok = lexer.next().ok_or(ProgramError {
+                    file,
+                    // TODO: Do not use usize::Max
+                    span: usize::MAX..usize::MAX,
+                    error_type: ErrorType::Parser(ParserError::UnexpectedEof),
+                })??;
 
                 if next_tok.ttype != TokenType::Identifier {
-                    return Err(ParseError::UnexpectedToken {
-                        pos: next_tok.pos,
-                        token: next_tok.sequence.to_string(),
+                    return Err(ProgramError {
+                        file,
+                        span: next_tok.as_span(),
+                        error_type: ErrorType::Parser(ParserError::UnexpectedToken {
+                            token: next_tok.sequence.to_string(),
+                        }),
                     });
                 }
 
@@ -751,18 +806,18 @@ fn test_eval_basic() {
     let caps = re.captures("alice42").unwrap();
 
     // name == "alice"
-    let expr = parse_expression(r#"name == "alice""#).unwrap();
+    let expr = parse_expression(1, 0, r#"name == "alice""#).unwrap();
     assert!(check_constraint(&expr, &caps));
 
     // age > 40  (age is captured as string -> .int member)
-    let expr2 = parse_expression(r#"age.int > 40"#).unwrap();
+    let expr2 = parse_expression(1, 0, r#"age.int > 40"#).unwrap();
     assert!(check_constraint(&expr2, &caps));
 
     // name.len == 5
-    let expr3 = parse_expression(r#"name.len == 5"#).unwrap();
+    let expr3 = parse_expression(1, 0, r#"name.len == 5"#).unwrap();
     assert!(check_constraint(&expr3, &caps));
 
     // logical combine
-    let expr4 = parse_expression(r#"name == "alice" && age.int >= 42"#).unwrap();
+    let expr4 = parse_expression(1, 0, r#"name == "alice" && age.int >= 42"#).unwrap();
     assert!(check_constraint(&expr4, &caps));
 }
