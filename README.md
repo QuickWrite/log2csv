@@ -4,10 +4,22 @@ A simple log to CSV parsing system
 
 ## Usage
 
-The program uses a `<name>.l2c` file to configure the way the log parser should work. <br />
-At each execution the `.l2c` file and the `<name>.log` file are provided and the resulting `output.csv` will be generated.
+The program uses a `<name>.l2c` file to configure the way the log parser should work.
+The log-input is being provided through `stdin` and the output is being printed to `stdout`.
 
-This is being done to enable as much configuration possibilities with this small log parser.
+However if direct file access is needed, the flags `--input` (or `-i`) and `--output` (or `-o`)
+can overwrite this particular behaviour.
+
+This means an exemplary execution could look like this:
+```console
+$ log2csv parsedef.l2c --input measurements.txt --output result.csv
+
+$ <measurements.txt log2csv parsedef.l2c
+... Prints the output ...
+
+$ log2csv parsedef.l2c --input measurements.txt
+... Prints the output ...
+```
 
 ### Example
 
@@ -33,7 +45,7 @@ regex: (?<name>\w+)\s+(?<age>\d+)\s+(?<city>\w+)
 order: name age city
 ```
 
-when we execute this with `log2csv people.txt people.l2c` we will get this as `output.csv`:
+when we execute this with `log2csv people.txt --input people.l2c` we will get this printed inside of the console:
 
 ```csv
 name,age,city
