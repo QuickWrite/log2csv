@@ -201,7 +201,7 @@ impl<'a> Iterator for Lexer<'a> {
                 } else {
                     Err(ProgramError {
                         file: self.file,
-                        span: self.cursor..self.cursor,
+                        span: pos..pos,
                         error_type: ErrorType::Lexer(LexerError::InvalidAnd),
                     })
                 }
@@ -219,7 +219,7 @@ impl<'a> Iterator for Lexer<'a> {
                 } else {
                     Err(ProgramError {
                         file: self.file,
-                        span: self.cursor..self.cursor,
+                        span: pos..pos,
                         error_type: ErrorType::Lexer(LexerError::InvalidOr),
                     })
                 }
@@ -237,7 +237,7 @@ impl<'a> Iterator for Lexer<'a> {
                 } else {
                     Err(ProgramError {
                         file: self.file,
-                        span: self.cursor..self.cursor,
+                        span: pos..pos,
                         error_type: ErrorType::Lexer(LexerError::InvalidEquals),
                     })
                 }
@@ -328,7 +328,7 @@ impl<'a> Iterator for Lexer<'a> {
             // -----------------------------------------------------------------
             other => Err(ProgramError {
                 file: self.file,
-                span: self.cursor..self.cursor,
+                span: pos..pos,
                 error_type: ErrorType::Lexer(LexerError::UnexpectedChar { ch: other }),
             }),
         };
