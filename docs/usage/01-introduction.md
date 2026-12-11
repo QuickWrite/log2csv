@@ -3,14 +3,10 @@
 But this can also be used for anything that is separated by lines and has some sort of structure in each line.
 
 ## Structure of the program
-It has two different main inputs:
-1. The logfile that should be parsed and converted to a CSV file.
-2. The file that defines how to parse this CSV file.
-
-The second file is necessary as it is not given how the logfile is structured and how to convert this into a CSV file.
-
-```shell
-> log2csv <logfile> <definition.l2c>
+`log2csv` parses an `.l2c` file and executes it either against a provided `--input` or the `stdin`:
+```console
+$ log2csv <definition.l2c> --input <input.log>
+... Output/CSV ...
 ```
 
 ## Structure of the definition
