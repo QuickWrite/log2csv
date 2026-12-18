@@ -69,6 +69,9 @@ order: name age
 constraint: age.int >= 18
 ```
 
+More information about the constraints can be found in the article
+[Constraints](04-constraints.md).
+
 ## Minimal Example
 
 Input (`people.log`):

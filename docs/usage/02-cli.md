@@ -33,3 +33,6 @@ $ log2csv parsedef.l2c --input measurements.txt --separator ";"
 
 If the definition file is invalid or cannot be opened, `log2csv` prints an error
 to stderr and exits with a non-zero status.
+
+The definition file documentation can be found under
+[Definitions](03-definitions.md).
