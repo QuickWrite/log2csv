@@ -10,6 +10,7 @@ that explain how it is implemented:
   2. [Command Line Interface](usage/02-cli.md)
   3. [Definition Files](usage/03-definition.md)
   4. [Constraints](usage/04-constraints.md)
+  5. [Errors](usage/05-errors.md)
 - [`implementation/`](implementation/01-architecture.md) - How the program was
   implemented
   1. [Architecture](implementation/01-architecture.md)

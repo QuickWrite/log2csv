@@ -65,3 +65,4 @@ a,b
 - [Command Line Interface](02-cli.md)
 - [Definition Files](03-definition.md)
 - [Constraints](04-constraints.md)
+- [Errors](05-errors.md)
