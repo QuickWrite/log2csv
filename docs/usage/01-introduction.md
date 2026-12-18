@@ -12,7 +12,7 @@ $ log2csv <definition.l2c> --input <input.log>
 ## Structure of the definition
 The definition on how to actually parse the logfile has the file extension of `.l2c` (which is variable).
 
-Each`.l2c` file is separated into key-value pairs. These pairs are separated by the first `:` that can be found:
+Each `.l2c` file is separated into key-value pairs. These pairs are separated by the first `:` that can be found:
 ```yaml
 key: value
 
@@ -24,12 +24,11 @@ Same key: Here
 sAmE KeY: Also here
 ```
 
-Comments are prefixed by `#` and end with a `\n`:
+Lines starting with `#` are comments:
 ```yaml
 # This is a comment
 my key: my value
 
-# Anything after the '#' will be ignored
 # Also a
 # key : value pair
 ```
@@ -55,8 +54,14 @@ order: key value
 >
 > If you want to learn about how to use regular expressions [you can find a RegEx tutorial here](https://www.regexone.com/). 
 
-For a file that just contains `a:b` this would result in a file called `output.csv` with the contents of:
+For a file that just contains `a:b` this would result in the following output:
 ```csv
 key,value
 a,b
 ```
+
+## Next Steps
+
+- [Command Line Interface](02-cli.md)
+- [Definition Files](03-definition.md)
+- [Constraints](04-constraints.md)

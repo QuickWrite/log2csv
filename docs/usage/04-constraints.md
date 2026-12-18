@@ -1,0 +1,53 @@
+# Constraints
+
+Constraints filter output rows. Each `constraint` line in the definition file is
+one expression, and every expression must evaluate to true for a row to be
+written.
+
+```yaml
+regex: (?<name>\w+)\s+(?<age>\d+)
+order: name age
+constraint: age.int > 30
+constraint: name != "Alice"
+```
+
+## Variables and Literals
+
+- Capture group names reference the text captured from the current line.
+- String literals use double quotes: `"Berlin"`, with `\"` and `\\` escapes.
+- Number literals support integers and floats: `30`, `3.14`.
+
+## Member Access
+
+Capture values are strings. Accessor fields return some data about these fields:
+
+| Accessor | Result                                           |
+| -------- | ------------------------------------------------ |
+| `.int`   | Integer value; `0` if conversion fails.          |
+| `.float` | Floating-point value; `0.0` if conversion fails. |
+| `.len`   | Number of characters.                            |
+| `.text`  | Original string value.                           |
+
+## Operators
+
+From lowest to highest precedence:
+
+| Operator                         | Description |
+| -------------------------------- | ----------- |
+| `\|\|`                           | Logical OR  |
+| `&&`                             | Logical AND |
+| `^`                              | Logical XOR |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | Comparisons |
+| `(...)`                          | Grouping    |
+
+Comparisons use numeric comparison when both sides can be parsed as numbers
+(including numeric capture strings), otherwise string comparison.
+
+## Examples
+
+```yaml
+constraint: age.int > 30
+constraint: city == "Berlin"
+constraint: name.len >= 3 && name.len <= 10
+constraint: (city == "Berlin" || city == "Paris") && age.int < 60
+```
