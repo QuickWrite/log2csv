@@ -825,7 +825,7 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     } else {
                         Value::Float(f64::NAN) // TODO: This should not by quiet.
                     }
-                },
+                }
                 ConstraintOperator::Subtraction { left, right } => {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
@@ -835,7 +835,7 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     } else {
                         Value::Float(f64::NAN) // TODO: This should not by quiet.
                     }
-                },
+                }
                 ConstraintOperator::Multiplication { left, right } => {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
@@ -845,17 +845,19 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     } else {
                         Value::Float(f64::NAN) // TODO: This should not by quiet.
                     }
-                },
+                }
                 ConstraintOperator::Division { left, right } => {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
 
-                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) && rn != 0.0 {
+                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt())
+                        && rn != 0.0
+                    {
                         Value::Float(ln / rn)
                     } else {
                         Value::Float(f64::NAN) // TODO: This should not by quiet.
                     }
-                },
+                }
                 ConstraintOperator::Negation { expr } => {
                     let v = eval_expr(expr, captures);
 
@@ -864,7 +866,7 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     } else {
                         Value::Float(f64::NAN) // TODO: This should not by quiet.
                     }
-                },
+                }
             }
         }
     }
