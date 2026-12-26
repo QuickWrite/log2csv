@@ -428,6 +428,8 @@ fn precedence(tt: &TokenType) -> Option<u8> {
         | TokenType::LessThanEquals
         | TokenType::GreaterThan
         | TokenType::GreaterThanEquals => Some(4),
+        TokenType::Plus | TokenType::Minus => Some(5),
+        TokenType::Star | TokenType::Solidus => Some(6),
         _ => None,
     }
 }
@@ -463,7 +465,20 @@ fn parse_expr<'a>(
     lexer: &mut Peekable<Lexer<'a>>,
     min_prec: u8,
 ) -> Result<ConstraintExpression, ProgramError> {
-    let mut left = parse_primary(file, lexer)?;
+    let mut left = if let Some(_) =
+        lexer.next_if(|i| i.is_ok() && i.as_ref().unwrap().ttype == TokenType::Minus)
+    {
+        let primary = parse_primary(file, lexer)?;
+        match primary {
+            ConstraintExpression::IntegerLiteral(i) => ConstraintExpression::IntegerLiteral(-i),
+            ConstraintExpression::FloatLiteral(f) => ConstraintExpression::FloatLiteral(-f),
+            _ => ConstraintExpression::Operator(Box::new(ConstraintOperator::Negation {
+                expr: Box::new(primary),
+            })),
+        }
+    } else {
+        parse_primary(file, lexer)?
+    };
 
     loop {
         let op_tok = match lexer.peek() {
@@ -526,7 +541,29 @@ fn parse_expr<'a>(
                 left: Box::new(left),
                 right: Box::new(right),
             },
-            _ => unreachable!(),
+            TokenType::Plus => ConstraintOperator::Addition {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Minus => ConstraintOperator::Subtraction {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Star => ConstraintOperator::Multiplication {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Solidus => ConstraintOperator::Division {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Bang
+            | TokenType::Dot
+            | TokenType::Identifier
+            | TokenType::String
+            | TokenType::Number
+            | TokenType::OpenParen
+            | TokenType::CloseParen => unreachable!(),
         }));
     }
 
