@@ -952,4 +952,7 @@ fn test_eval_basic() {
     // logical combine
     let expr4 = parse_expression(1, 0, r#"name == "alice" && age.int >= 42"#).unwrap();
     assert!(check_constraint(&expr4, &caps));
+
+    let expr5 = parse_expression(1, 0, r#"age * 2 + -4 == 40 + 40"#).unwrap();
+    assert!(check_constraint(&expr5, &caps));
 }
