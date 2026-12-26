@@ -465,8 +465,9 @@ fn parse_expr<'a>(
     lexer: &mut Peekable<Lexer<'a>>,
     min_prec: u8,
 ) -> Result<ConstraintExpression, ProgramError> {
-    let mut left = if let Some(_) =
-        lexer.next_if(|i| i.is_ok() && i.as_ref().unwrap().ttype == TokenType::Minus)
+    let mut left = if lexer
+        .next_if(|i| i.is_ok() && i.as_ref().unwrap().ttype == TokenType::Minus)
+        .is_some()
     {
         let primary = parse_primary(file, lexer)?;
         match primary {
