@@ -857,6 +857,10 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
 
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l + r);
+                    }
+
                     if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
                         Value::Float(ln + rn)
                     } else {
@@ -867,6 +871,10 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
 
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l - r);
+                    }
+
                     if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
                         Value::Float(ln - rn)
                     } else {
@@ -876,6 +884,10 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                 ConstraintOperator::Multiplication { left, right } => {
                     let l = eval_expr(left, captures);
                     let r = eval_expr(right, captures);
+
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l * r);
+                    }
 
                     if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
                         Value::Float(ln * rn)
@@ -897,6 +909,10 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                 }
                 ConstraintOperator::Negation { expr } => {
                     let v = eval_expr(expr, captures);
+
+                    if let Value::Int(v) = v {
+                        return Value::Int(-v);
+                    }
 
                     if let Some(v) = v.as_f64_opt() {
                         Value::Float(-v)
