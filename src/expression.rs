@@ -18,6 +18,10 @@ enum TokenType {
     Or,
     Xor,
     Dot,
+    Minus,
+    Plus,
+    Star,
+    Solidus, // Also named 'Slash'
     OpenParen,
     CloseParen,
     Number,
@@ -143,6 +147,10 @@ impl<'a> Iterator for Lexer<'a> {
             ')' => Ok(make_char(self, TokenType::CloseParen)),
             '^' => Ok(make_char(self, TokenType::Xor)),
             '.' => Ok(make_char(self, TokenType::Dot)),
+            '+' => Ok(make_char(self, TokenType::Plus)),
+            '-' => Ok(make_char(self, TokenType::Minus)),
+            '*' => Ok(make_char(self, TokenType::Star)),
+            '/' => Ok(make_char(self, TokenType::Solidus)),
 
             '<' => {
                 if self.peek() == '=' {
