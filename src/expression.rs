@@ -18,6 +18,10 @@ enum TokenType {
     Or,
     Xor,
     Dot,
+    Minus,
+    Plus,
+    Star,
+    Solidus, // Also named 'Slash'
     OpenParen,
     CloseParen,
     Number,
@@ -143,6 +147,10 @@ impl<'a> Iterator for Lexer<'a> {
             ')' => Ok(make_char(self, TokenType::CloseParen)),
             '^' => Ok(make_char(self, TokenType::Xor)),
             '.' => Ok(make_char(self, TokenType::Dot)),
+            '+' => Ok(make_char(self, TokenType::Plus)),
+            '-' => Ok(make_char(self, TokenType::Minus)),
+            '*' => Ok(make_char(self, TokenType::Star)),
+            '/' => Ok(make_char(self, TokenType::Solidus)),
 
             '<' => {
                 if self.peek() == '=' {
@@ -372,6 +380,25 @@ pub enum ConstraintOperator {
         right: Box<ConstraintExpression>,
     },
     Not(Box<ConstraintExpression>),
+    Addition {
+        left: Box<ConstraintExpression>,
+        right: Box<ConstraintExpression>,
+    },
+    Subtraction {
+        left: Box<ConstraintExpression>,
+        right: Box<ConstraintExpression>,
+    },
+    Multiplication {
+        left: Box<ConstraintExpression>,
+        right: Box<ConstraintExpression>,
+    },
+    Division {
+        left: Box<ConstraintExpression>,
+        right: Box<ConstraintExpression>,
+    },
+    Negation {
+        expr: Box<ConstraintExpression>,
+    },
     MemberAccess {
         object: Box<ConstraintExpression>,
         field: String,
@@ -401,6 +428,8 @@ fn precedence(tt: &TokenType) -> Option<u8> {
         | TokenType::LessThanEquals
         | TokenType::GreaterThan
         | TokenType::GreaterThanEquals => Some(4),
+        TokenType::Plus | TokenType::Minus => Some(5),
+        TokenType::Star | TokenType::Solidus => Some(6),
         _ => None,
     }
 }
@@ -436,7 +465,21 @@ fn parse_expr<'a>(
     lexer: &mut Peekable<Lexer<'a>>,
     min_prec: u8,
 ) -> Result<ConstraintExpression, ProgramError> {
-    let mut left = parse_primary(file, lexer)?;
+    let mut left = if lexer
+        .next_if(|i| i.is_ok() && i.as_ref().unwrap().ttype == TokenType::Minus)
+        .is_some()
+    {
+        let primary = parse_primary(file, lexer)?;
+        match primary {
+            ConstraintExpression::IntegerLiteral(i) => ConstraintExpression::IntegerLiteral(-i),
+            ConstraintExpression::FloatLiteral(f) => ConstraintExpression::FloatLiteral(-f),
+            _ => ConstraintExpression::Operator(Box::new(ConstraintOperator::Negation {
+                expr: Box::new(primary),
+            })),
+        }
+    } else {
+        parse_primary(file, lexer)?
+    };
 
     loop {
         let op_tok = match lexer.peek() {
@@ -499,7 +542,29 @@ fn parse_expr<'a>(
                 left: Box::new(left),
                 right: Box::new(right),
             },
-            _ => unreachable!(),
+            TokenType::Plus => ConstraintOperator::Addition {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Minus => ConstraintOperator::Subtraction {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Star => ConstraintOperator::Multiplication {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Solidus => ConstraintOperator::Division {
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            TokenType::Bang
+            | TokenType::Dot
+            | TokenType::Identifier
+            | TokenType::String
+            | TokenType::Number
+            | TokenType::OpenParen
+            | TokenType::CloseParen => unreachable!(),
         }));
     }
 
@@ -789,6 +854,73 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
                         Value::Bool(l.as_string() <= r.as_string())
                     }
                 }
+                ConstraintOperator::Addition { left, right } => {
+                    let l = eval_expr(left, captures);
+                    let r = eval_expr(right, captures);
+
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l + r);
+                    }
+
+                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
+                        Value::Float(ln + rn)
+                    } else {
+                        Value::Float(f64::NAN) // TODO: This should not by quiet.
+                    }
+                }
+                ConstraintOperator::Subtraction { left, right } => {
+                    let l = eval_expr(left, captures);
+                    let r = eval_expr(right, captures);
+
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l - r);
+                    }
+
+                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
+                        Value::Float(ln - rn)
+                    } else {
+                        Value::Float(f64::NAN) // TODO: This should not by quiet.
+                    }
+                }
+                ConstraintOperator::Multiplication { left, right } => {
+                    let l = eval_expr(left, captures);
+                    let r = eval_expr(right, captures);
+
+                    if let (&Value::Int(l), &Value::Int(r)) = (&l, &r) {
+                        return Value::Int(l * r);
+                    }
+
+                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt()) {
+                        Value::Float(ln * rn)
+                    } else {
+                        Value::Float(f64::NAN) // TODO: This should not by quiet.
+                    }
+                }
+                ConstraintOperator::Division { left, right } => {
+                    let l = eval_expr(left, captures);
+                    let r = eval_expr(right, captures);
+
+                    if let (Some(ln), Some(rn)) = (l.as_f64_opt(), r.as_f64_opt())
+                        && rn != 0.0
+                    {
+                        Value::Float(ln / rn)
+                    } else {
+                        Value::Float(f64::NAN) // TODO: This should not by quiet.
+                    }
+                }
+                ConstraintOperator::Negation { expr } => {
+                    let v = eval_expr(expr, captures);
+
+                    if let Value::Int(v) = v {
+                        return Value::Int(-v);
+                    }
+
+                    if let Some(v) = v.as_f64_opt() {
+                        Value::Float(-v)
+                    } else {
+                        Value::Float(f64::NAN) // TODO: This should not by quiet.
+                    }
+                }
             }
         }
     }
@@ -820,4 +952,7 @@ fn test_eval_basic() {
     // logical combine
     let expr4 = parse_expression(1, 0, r#"name == "alice" && age.int >= 42"#).unwrap();
     assert!(check_constraint(&expr4, &caps));
+
+    let expr5 = parse_expression(1, 0, r#"age * 2 + -4 == 40 + 40"#).unwrap();
+    assert!(check_constraint(&expr5, &caps));
 }
