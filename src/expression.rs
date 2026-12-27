@@ -411,7 +411,7 @@ pub enum ConstraintExpression {
     StringLiteral(String),
     IntegerLiteral(i64),
     FloatLiteral(f64),
-    Operator(Box<ConstraintOperator>),
+    Operator(ConstraintOperator),
 }
 
 /// Returns a numeric precedence
@@ -473,9 +473,9 @@ fn parse_expr<'a>(
         match primary {
             ConstraintExpression::IntegerLiteral(i) => ConstraintExpression::IntegerLiteral(-i),
             ConstraintExpression::FloatLiteral(f) => ConstraintExpression::FloatLiteral(-f),
-            _ => ConstraintExpression::Operator(Box::new(ConstraintOperator::Negation {
+            _ => ConstraintExpression::Operator(ConstraintOperator::Negation {
                 expr: Box::new(primary),
-            })),
+            }),
         }
     } else {
         parse_primary(file, lexer)?
@@ -503,16 +503,16 @@ fn parse_expr<'a>(
 
         let right = parse_expr(file, lexer, op_prec + 1)?;
 
-        left = ConstraintExpression::Operator(Box::new(match op.ttype {
+        left = ConstraintExpression::Operator(match op.ttype {
             TokenType::Equals => ConstraintOperator::Equals {
                 left: Box::new(left),
                 right: Box::new(right),
             },
             TokenType::NotEquals => ConstraintOperator::Not(Box::new(
-                ConstraintExpression::Operator(Box::new(ConstraintOperator::Equals {
+                ConstraintExpression::Operator(ConstraintOperator::Equals {
                     left: Box::new(left),
                     right: Box::new(right),
-                })),
+                }),
             )),
             TokenType::LessThan => ConstraintOperator::LesserThan {
                 left: Box::new(left),
@@ -565,7 +565,7 @@ fn parse_expr<'a>(
             | TokenType::Number
             | TokenType::OpenParen
             | TokenType::CloseParen => unreachable!(),
-        }));
+        });
     }
 
     Ok(left)
@@ -677,10 +677,10 @@ fn parse_identifier_chain<'a>(
                     });
                 }
 
-                expr = ConstraintExpression::Operator(Box::new(ConstraintOperator::MemberAccess {
+                expr = ConstraintExpression::Operator(ConstraintOperator::MemberAccess {
                     object: Box::new(expr),
                     field: next_tok.sequence.to_string(),
-                }));
+                });
             }
             _ => break, // no more dots
         }
@@ -753,7 +753,7 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
         ConstraintExpression::IntegerLiteral(i) => Value::Int(*i),
         ConstraintExpression::FloatLiteral(f) => Value::Float(*f),
         ConstraintExpression::Operator(op_box) => {
-            match &**op_box {
+            match op_box {
                 ConstraintOperator::MemberAccess { object, field } => {
                     let base = eval_expr(object, captures);
 
