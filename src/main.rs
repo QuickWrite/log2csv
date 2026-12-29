@@ -253,16 +253,17 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     let mut files = SimpleFiles::new();
     let file_id = files.add(l2c_path.file_name().unwrap().to_str().unwrap(), &l2c_file);
 
-    let l2c = l2c_parse(&l2c_file, file_id);
-    if l2c.is_none() {
-        return Err(format!(
-            "{} has to contain at least an entry for regex and order.",
-            l2c_path.file_name().unwrap().to_str().unwrap()
-        )
-        .into());
-    }
+    let l2c = match l2c_parse(&l2c_file, file_id) {
+        Some(v) => v,
+        None => {
+            return Err(format!(
+                "{} has to contain at least an entry for regex and order.",
+                l2c_path.file_name().unwrap().to_str().unwrap()
+            ).into());
+        }
+    };
 
-    let l2c = match l2c.unwrap() {
+    let l2c = match l2c {
         Ok(l2c) => l2c,
         Err(diagnostics) => {
             let writer = StandardStream::stderr(ColorChoice::Always);
@@ -276,23 +277,21 @@ pub fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
-    let reader: Box<dyn BufRead> = if flags.input.is_none() {
-        Box::new(BufReader::new(io::stdin()))
-    } else {
-        let input = flags.input.unwrap();
+    let reader: Box<dyn BufRead> = if let Some(input) = flags.input {
         Box::new(BufReader::new(File::open(&input).map_err(|_| {
             format!("Could not read file {}", input.display())
         })?))
+    } else {
+        Box::new(BufReader::new(io::stdin()))
     };
 
-    let writer: Box<dyn Write> = if flags.output.is_none() {
-        Box::new(io::stdout())
-    } else {
-        let output = flags.output.unwrap();
+    let writer: Box<dyn Write> = if let Some(output) = flags.output {
         Box::new(
             File::create(&output)
                 .map_err(|_| format!("Could not create file {}", output.display()))?,
         )
+    } else {
+        Box::new(io::stdout())
     };
 
     let mut writer = BufWriter::new(writer);
