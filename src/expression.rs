@@ -745,7 +745,7 @@ fn eval_expr(expr: &ConstraintExpression, captures: &Captures<'_>) -> Value {
             let s = captures
                 .name(name.as_str())
                 .map(|m| m.as_str().to_string())
-                .unwrap_or_else(|| "".to_string());
+                .unwrap_or_default();
             Value::Str(s)
         }
 

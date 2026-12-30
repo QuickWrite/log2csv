@@ -296,7 +296,7 @@ fn log_execute<R: BufRead, W: Write>(
         let captures = captures.unwrap();
 
         for constraint in l2c.constraints.iter() {
-            if !check_constraint(&constraint, &captures) {
+            if !check_constraint(constraint, &captures) {
                 continue 'outer;
             }
         }
@@ -306,7 +306,7 @@ fn log_execute<R: BufRead, W: Write>(
                 builder.extend_from_slice(sep.as_bytes());
             }
 
-            let capture = captures.name(&element).unwrap().as_str();
+            let capture = captures.name(element).unwrap().as_str();
 
             if !capture.contains(&sep) && !capture.contains('"') {
                 builder.extend_from_slice(capture.as_bytes());
@@ -322,7 +322,7 @@ fn log_execute<R: BufRead, W: Write>(
     }
 
     // Ensure that the writer has actually written all the content
-    writer.flush().map_err(|e| WriteError::IoError(e))?;
+    writer.flush().map_err(WriteError::IoError)?;
 
     Ok(())
 }
