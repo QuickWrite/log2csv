@@ -1,6 +1,7 @@
 use std::error::Error;
+use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, ErrorKind, Write};
 use std::path::PathBuf;
 use std::process;
 
@@ -10,11 +11,14 @@ use codespan_reporting::term;
 use codespan_reporting::term::termcolor::{ColorChoice, StandardStream};
 use regex::Regex;
 
+use crate::WriteError::{IncompleteWrite, IoError, TooManyRetries};
 use crate::error::{ErrorType, ProgramError};
 use crate::expression::{ConstraintExpression, check_constraint, parse_expression};
 
 mod error;
 mod expression;
+
+const WRITE_RETRY_CAP: usize = 10;
 
 #[derive(Debug)]
 struct L2C {
@@ -169,8 +173,45 @@ fn l2c_parse(source: &str, file_id: usize) -> Option<Result<L2C, Vec<Diagnostic<
     }))
 }
 
-fn write_string<W: Write>(writer: &mut W, capture: &str) {
-    writer.write(b"\"").unwrap(); // Starting "
+#[derive(Debug)]
+enum WriteError {
+    IoError(io::Error),
+    IncompleteWrite { tried: usize, written: usize },
+    TooManyRetries,
+}
+
+impl Error for WriteError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            IoError(err) => Some(err),
+            _ => None,
+        }
+    }
+
+    fn description(&self) -> &str {
+        "description() is deprecated; use Display"
+    }
+
+    fn cause(&self) -> Option<&dyn Error> {
+        self.source()
+    }
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IoError(err) => err.fmt(f),
+            IncompleteWrite { tried, written } => write!(
+                f,
+                "Tried writing {tried} bytes, but only wrote {written} bytes."
+            ),
+            TooManyRetries => f.write_str("Tried to write ten times unsuccessfully. Giving up."),
+        }
+    }
+}
+
+fn build_string(builder: &mut Vec<u8>, capture: &str) {
+    builder.extend_from_slice(b"\""); // Starting "
 
     for (i, s) in capture.split('"').enumerate() {
         if i > 0 {
@@ -181,23 +222,71 @@ fn write_string<W: Write>(writer: &mut W, capture: &str) {
             //        another double quote.  For example:
             //
             //        "aaa","b""bb","ccc"
-            writer.write(b"\"\"").unwrap();
+            builder.extend_from_slice(b"\"\"");
         }
-        writer.write(s.as_bytes()).unwrap();
+
+        builder.extend_from_slice(s.as_bytes());
     }
 
-    writer.write(b"\"").unwrap(); // Ending "
+    builder.extend_from_slice(b"\""); // Ending "
 }
 
-fn log_execute<R: BufRead, W: Write>(input: R, writer: &mut W, l2c: &L2C, sep: String) {
-    for (i, element) in l2c.order.iter().enumerate() {
-        if i != 0 {
-            writer.write(sep.as_bytes()).unwrap();
-        }
-        writer.write(element.as_bytes()).unwrap();
+/// Takes in the writer and a buffer that was created and writes the data into
+/// the writer. It checks for errors that may happen whilst writing and if the
+/// action was interrupted tries again.
+///
+/// The amount of retires are capped to prevent an infinity loop by the global
+/// const `WRITE_RETRY_CAP`.
+fn buf_write<W: Write>(writer: &mut W, buffer: &[u8]) -> Result<(), WriteError> {
+    let len = buffer.len();
+
+    for _ in 0..WRITE_RETRY_CAP {
+        let written = writer.write(buffer);
+
+        // This is not nice code.
+        // However it gets the job done...
+        return match written {
+            Ok(size) => {
+                if size == len {
+                    Ok(())
+                } else {
+                    Err(WriteError::IncompleteWrite {
+                        tried: len,
+                        written: size,
+                    })
+                }
+            }
+            Err(err) => {
+                if err.kind() == ErrorKind::Interrupted {
+                    continue;
+                } else {
+                    Err(WriteError::IoError(err))
+                }
+            }
+        };
     }
 
-    writer.write(b"\n").unwrap();
+    Err(WriteError::TooManyRetries)
+}
+
+fn log_execute<R: BufRead, W: Write>(
+    input: R,
+    writer: &mut W,
+    l2c: &L2C,
+    sep: String,
+) -> Result<(), WriteError> {
+    let mut builder = Vec::new();
+    for (i, element) in l2c.order.iter().enumerate() {
+        if i != 0 {
+            builder.extend_from_slice(sep.as_bytes());
+        }
+
+        builder.extend_from_slice(element.as_bytes());
+    }
+    builder.extend_from_slice(b"\n");
+
+    buf_write(writer, &builder)?;
+    builder.clear(); // Remove everything from the builder
 
     'outer: for line in input.lines().map_while(Result::ok) {
         let captures = l2c.regex.captures(&line);
@@ -214,20 +303,28 @@ fn log_execute<R: BufRead, W: Write>(input: R, writer: &mut W, l2c: &L2C, sep: S
 
         for (i, element) in l2c.order.iter().enumerate() {
             if i != 0 {
-                writer.write(sep.as_bytes()).unwrap();
+                builder.extend_from_slice(sep.as_bytes());
             }
 
             let capture = captures.name(&element).unwrap().as_str();
 
             if !capture.contains(&sep) && !capture.contains('"') {
-                writer.write(capture.as_bytes()).unwrap();
+                builder.extend_from_slice(capture.as_bytes());
             } else {
-                write_string(writer, capture);
+                build_string(&mut builder, capture);
             }
         }
+        builder.extend_from_slice(b"\n");
 
-        writer.write(b"\n").unwrap();
+        buf_write(writer, &builder)?;
+
+        builder.clear(); // Remove everything from the builder
     }
+
+    // Ensure that the writer has actually written all the content
+    writer.flush().map_err(|e| WriteError::IoError(e))?;
+
+    Ok(())
 }
 
 pub fn main() -> Result<(), Box<dyn Error>> {
@@ -259,7 +356,8 @@ pub fn main() -> Result<(), Box<dyn Error>> {
             return Err(format!(
                 "{} has to contain at least an entry for regex and order.",
                 l2c_path.file_name().unwrap().to_str().unwrap()
-            ).into());
+            )
+            .into());
         }
     };
 
@@ -301,7 +399,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
         &mut writer,
         &l2c,
         flags.separator.unwrap_or(",".to_string()),
-    );
+    )?;
 
     Ok(())
 }
